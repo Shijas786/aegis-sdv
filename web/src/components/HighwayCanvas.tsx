@@ -50,6 +50,14 @@ function drawRoad(c: Context, width: number, distance: number, frame: TelemetryF
   c.fillRect(-width, 0, width * 2, 282);
   strip(-4.94, 4.94, 282, 0, sky);
   glow(c, 0, 7, 380, 93, "#ffbc947d");
+  // Project short asphalt seams and reflective flecks through the same depth as the lamps.
+  for (let i = 0; i < 180; i++) {
+    const z = 0.56 + ((i * 0.613 + 4 - (distance % 4)) % 4);
+    const x = ((i * 0.381966) % 1 - 0.5) * 8.5;
+    const y = 165 / z;
+    const length = 0.024 + (i % 5) * 0.011;
+    strip(x, x + 0.009, y, 165 / (z + length), i % 3 ? "#a1bad42b" : "#060c2570");
+  }
   for (const side of [-1, 1]) {
     c.save();
     c.scale(side, 1);
@@ -60,7 +68,12 @@ function drawRoad(c: Context, width: number, distance: number, frame: TelemetryF
     for (let i = 1; i < 17; i++) {
       const z = i - (distance % 1);
       const y = 165 / z;
-      if (y < 1200) strip(1.33, 1.416, y, 165 / (z + 0.33), "#ffefe8ca");
+      if (y < 1200) {
+        strip(1.36, 1.48, y, 165 / (z + 0.38), "#fff3e9f2");
+        strip(3.18, 3.27, y, 165 / (z + 0.38), "#ffefe8bb");
+      }
+      const stud = 165 / (z + 0.55);
+      strip(1.39, 1.45, stud, 165 / (z + 0.58), "#ffd5a2");
       const post = 172 / z;
       if (post > width / 4.8) continue;
       c.fillStyle = "#15152c";
@@ -172,12 +185,14 @@ function drawRoad(c: Context, width: number, distance: number, frame: TelemetryF
 
 export function HighwayCanvas({ frame }: { frame: TelemetryFrame }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const vehicle = useRef<HTMLDivElement>(null);
   const current = useRef(frame);
   useEffect(() => {
     current.current = frame;
   }, [frame]);
   useEffect(() => {
     const canvas = ref.current!;
+    const body = vehicle.current!;
     const c = canvas.getContext("2d")!;
     const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let distance = 0,
@@ -187,7 +202,13 @@ export function HighwayCanvas({ frame }: { frame: TelemetryFrame }) {
       raf = requestAnimationFrame(render);
       if (now - previous < (reduced.matches ? 100 : 16)) return;
       const state = current.current;
-      if (!reduced.matches) distance += (Math.min(now - previous, 65) * state.speed_kph) / 43200;
+      const speed = reduced.matches ? 0 : Math.min(state.speed_kph / 110, 1);
+      if (speed) distance += (Math.min(now - previous, 100) * state.speed_kph) / 43200;
+      const steer = speed * (Math.sin(distance * 0.73) * 4.8 + Math.sin(distance * 1.6));
+      const ride = speed * (Math.sin(distance * 1.52) * 2.2 + Math.sin(distance * 7) * 0.62);
+      const pitch = speed * state.brake_pct / 100;
+      body.style.transform = `translate(${steer - 50}%, ${ride - pitch * 6}%)
+        rotate(${steer * 0.14}deg) scale(${1 - 0.08 * speed + pitch * 0.07})`;
       previous = now;
       const scale = canvas.height / 500;
       if (!scale) return;
@@ -207,10 +228,10 @@ export function HighwayCanvas({ frame }: { frame: TelemetryFrame }) {
     };
   }, []);
   return (
-    <div className={"landscape" + (frame.speed_kph > 0 ? " moving" : "")} aria-hidden>
+    <div className="landscape" aria-hidden>
       <canvas ref={ref} />
       <div className="grain" />
-      <div className="vehicle">
+      <div className="vehicle" ref={vehicle}>
         <img src={car} alt="" />
         <i />
       </div>
