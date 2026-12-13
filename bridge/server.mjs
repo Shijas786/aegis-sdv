@@ -31,7 +31,7 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({
   server,
   maxPayload: 256,
-  verifyClient: ({ origin }) => !origin || /^http:\/\/(localhost|127\.0\.0\.1):5173$/.test(origin),
+  verifyClient: ({ origin }) => !origin || /^http:\/\/(localhost|127\.0\.0\.1):(5173|4173)$/.test(origin),
 });
 const command = /^(?:KILL_(?:LIDAR|RADAR|IMU|ADAS)|INJECT_HAZARD|CLEAR_HAZARD|SET_SPEED [0-9]{1,3}|STRESS_CPU|RESET)$/;
 
