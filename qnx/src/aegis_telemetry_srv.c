@@ -60,7 +60,7 @@ static void handle_command(const char *line, int brake_coid, int guardian_coid,
         }
     } else if (strncmp(line, "INJECT_HAZARD", 13) == 0) {
         if (brake_coid >= 0) {
-            aegis_ctrl_msg_t ctrl = { AEGIS_MSG_CONTROL_CMD, AEGIS_CTRL_INJECT_HAZARD, 34.0f, 0 };
+            aegis_ctrl_msg_t ctrl = { AEGIS_MSG_CONTROL_CMD, AEGIS_CTRL_INJECT_HAZARD, 60.0f, 0 };
             aegis_brake_snapshot_t tmp;
             MsgSend(brake_coid, &ctrl, sizeof(ctrl), &tmp, sizeof(tmp));
         }
@@ -191,6 +191,11 @@ int main(void) {
             }
         }
 
+        if (brake_coid < 0 || guardian_coid < 0) {
+            usleep(50000);
+            continue;
+        }
+
         /* Read incoming commands from clients */
         for (int i = 0; i < 8; i++) {
             if (clients[i] < 0) continue;
@@ -217,9 +222,9 @@ int main(void) {
             "\"uptime_ms\":%llu,\"speed_kph\":%.1f,\"obstacle_dist_m\":%.2f,"
             "\"ttc_sec\":%.2f,\"brake_pct\":%.1f,\"ai_risk\":%.3f,\"ai_fault_prob\":%.3f,"
             "\"safety_state\":%u,\"hazard_active\":%u,\"sensor_mask\":%u,"
-            "\"aeb_activations\":%u,\"prio_inherit_events\":%u,"
+            "\"aeb_activations\":%u,\"aeb_ms\":%.2f,"
             "\"ipc_us\":%.2f,\"ipc_avg_us\":%.2f,\"ipc_p99_us\":%.2f,\"ipc_max_us\":%.2f,\"ipc_count\":%u,"
-            "\"faults_isolated\":%u,\"kernel_panics\":%u,\"cpu_stress\":%u,"
+            "\"faults_isolated\":%u,\"cpu_stress\":%u,"
             "\"guardian_pid\":%d,\"guardian_prio\":%d,\"procs\":[",
             uts.sysname, uts.release, uts.machine,
             (unsigned long long)bsnap.uptime_ms,
@@ -227,9 +232,9 @@ int main(void) {
             bsnap.ttc_sec, bsnap.applied_brake_pct,
             bsnap.ai_risk_score, bsnap.ai_fault_prob,
             bsnap.safety_state, bsnap.hazard_active, bsnap.active_sensor_mask,
-            bsnap.aeb_activations, bsnap.priority_inherit_events,
+            bsnap.aeb_activations, bsnap.aeb_ms,
             bsnap.ipc_latency_us, bsnap.ipc_avg_us, bsnap.ipc_p99_us, bsnap.ipc_max_us, bsnap.ipc_count,
-            gsnap.total_faults_isolated, gsnap.kernel_panics, gsnap.cpu_stress_active,
+            gsnap.total_faults_isolated, gsnap.cpu_stress_active,
             gsnap.guardian_pid, gsnap.guardian_prio);
 
         for (int i = 0; i < AEGIS_SVC_COUNT && len < (int)sizeof(json_buf) - 256; i++) {

@@ -2,16 +2,16 @@
 # AegisSDV — QNX Neutrino 8.0 Bootable IFS Image Buildfile (x86_64 / QEMU)
 # Build with:
 #   source ~/qnx800/qnxsdp-env.sh
-#   mkifs -v qnx/ifs/aegis-sdv.build qnx/ifs/aegis-sdv-x86_64.ifs
+#   cd qnx/ifs && mkifs aegis-sdv.build aegis-sdv-x86_64.ifs
 ###############################################################################
 
 [virtual=x86_64,multiboot] boot = {
-    startup-x86 -v
+    startup-x86 -D8250..115200 -zz -f 0,0,1000M
     PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib procnto-smp-instr -v
 }
 
 [+script] startup-script = {
-    procmgr_symlink ../../proc/boot/libc.so.6 /usr/lib/ldqnx-64.so.2
+    procmgr_symlink /proc/boot/ldqnx-64.so.2 /usr/lib/ldqnx-64.so.2
 
     display_msg "====================================================="
     display_msg "  AegisSDV — Self-Healing QNX 8.0 Automotive Safety"
@@ -21,18 +21,17 @@
     waitfor /dev/slog2 4
 
     pipe &
-    devc-ser8250 -e -b115200 &
+    devc-ser8250 -e -b115200 3f8,4 &
     waitfor /dev/ser1 4
     reopen /dev/ser1
 
-    # Start AegisSDV Microkernel Guardian & Telemetry Services
+    # Serial-only lab; networking is provided by the full Quick Start image.
     /proc/boot/aegis_guardian /proc/boot &
     waitfor /dev/aegis/lidar 5
     waitfor /dev/aegis/radar 5
     waitfor /dev/aegis/imu 5
 
-    display_msg "AegisSDV: Custom Resource Managers mounted: /dev/aegis/lidar, radar, imu"
-    display_msg "AegisSDV: Real-time SCHED_FIFO Brake Arbiter online (Priority 60)"
+    toybox cat /dev/aegis/lidar
 
     [+session] ksh &
 }
@@ -41,6 +40,11 @@
 [type=link] /tmp=/dev/shmem
 
 # Core QNX 8.0 shared libraries
+ldqnx-64.so.2
+libgcc_s.so.1
+libsecpol.so.1
+libfsnotify.so.1
+libz.so.2
 libc.so.6
 libm.so.3
 libsocket.so.4

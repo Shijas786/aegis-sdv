@@ -7,11 +7,10 @@
  *       * aegis_sensor_rm radar (/dev/aegis/radar)
  *       * aegis_sensor_rm imu   (/dev/aegis/imu)
  *       * aegis_adas_ai         (AI perception & risk fusion)
- *       * aegis_brake_arbiter   (hard real-time SCHED_FIFO prio 60 brake arbiter)
+ *       * aegis_brake_arbiter   (SCHED_FIFO prio 60 brake simulation)
  *   - Uses a QNX native kernel timer (timer_create + SIGEV_PULSE_INIT) delivering
- *     AEGIS_PULSE_WATCHDOG every 25ms to detect any killed process immediately
- *   - Measures exact detection-to-respawn latency using ClockCycles()
- *   - Sends AEGIS_PULSE_EMERGENCY to aegis_brake_arbiter if ADAS AI dies mid-hazard
+ *     AEGIS_PULSE_WATCHDOG every 25ms to poll for exited children
+ *   - Times detection through spawn return using ClockCycles()
  *   - Exposes live health & recovery stats over native IPC (AEGIS_CH_GUARDIAN)
  */
 
@@ -20,6 +19,7 @@
 #include <sched.h>
 #include <signal.h>
 #include <spawn.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -37,7 +37,7 @@ extern char **environ;
 
 static volatile sig_atomic_t g_running = 1;
 static char g_bin_dir[256] = "/tmp/aegis";
-static volatile int g_stress_active = 0;
+static atomic_int g_stress_active = 0;
 
 static void handle_sigterm(int sig) {
     (void)sig;
@@ -46,19 +46,17 @@ static void handle_sigterm(int sig) {
 
 static void *cpu_stress_thread(void *arg) {
     (void)arg;
-    /* Low-priority background CPU load (Priority 5) to prove SCHED_FIFO Prio 60
-     * brake arbiter has ZERO latency degradation under heavy CPU contention */
     struct sched_param sp;
     memset(&sp, 0, sizeof(sp));
     sp.sched_priority = 5;
-    sched_setscheduler(0, SCHED_OTHER, &sp);
+    pthread_setschedparam(pthread_self(), SCHED_RR, &sp);
 
     volatile double acc = 1.0;
-    for (int i = 0; i < 60 && g_running; i++) {
+    uint64_t end = ClockCycles() + 5 * SYSPAGE_ENTRY(qtime)->cycles_per_sec;
+    while (ClockCycles() < end && g_running) {
         for (int j = 0; j < 400000; j++) {
             acc = acc * 1.0000001 + 0.0000003;
         }
-        usleep(5000);
     }
     (void)acc;
     g_stress_active = 0;
@@ -114,7 +112,10 @@ int main(int argc, char **argv) {
     struct sched_param sp;
     memset(&sp, 0, sizeof(sp));
     sp.sched_priority = AEGIS_PRIO_GUARDIAN;
-    sched_setscheduler(0, SCHED_FIFO, &sp);
+    if (sched_setscheduler(0, SCHED_FIFO, &sp) == -1) {
+        perror("guardian scheduling");
+        return EXIT_FAILURE;
+    }
 
     uint64_t cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
     uint64_t start_cyc = ClockCycles();
@@ -131,22 +132,24 @@ int main(int argc, char **argv) {
     SIGEV_PULSE_INIT(&sev, self_coid, AEGIS_PRIO_GUARDIAN, AEGIS_PULSE_WATCHDOG, 0);
 
     timer_t wd_timer;
-    timer_create(CLOCK_MONOTONIC, &sev, &wd_timer);
     struct itimerspec its;
     its.it_value.tv_sec = 0;
     its.it_value.tv_nsec = 25000000;    /* 25 ms watchdog poll */
     its.it_interval.tv_sec = 0;
     its.it_interval.tv_nsec = 25000000; /* 25 ms interval */
-    timer_settime(wd_timer, 0, &its, NULL);
+    if (self_coid < 0 || timer_create(CLOCK_MONOTONIC, &sev, &wd_timer) < 0 ||
+        timer_settime(wd_timer, 0, &its, NULL) < 0) {
+        perror("guardian watchdog");
+        return EXIT_FAILURE;
+    }
 
     aegis_guardian_snapshot_t gsnap;
     memset(&gsnap, 0, sizeof(gsnap));
     gsnap.guardian_pid = getpid();
     gsnap.guardian_prio = AEGIS_PRIO_GUARDIAN;
-    gsnap.kernel_panics = 0;
 
     const char *names[AEGIS_SVC_COUNT] = { "lidar_rm", "radar_rm", "imu_rm", "adas_ai", "brake_arbiter" };
-    const char *devs[AEGIS_SVC_COUNT]  = { AEGIS_DEV_LIDAR, AEGIS_DEV_RADAR, AEGIS_DEV_IMU, "/dev/name/local/aegis/adas", "/dev/name/local/aegis/brake_arbiter" };
+    const char *devs[AEGIS_SVC_COUNT]  = { AEGIS_DEV_LIDAR, AEGIS_DEV_RADAR, AEGIS_DEV_IMU, "aegis_adas_ai", "/dev/name/local/aegis/brake_arbiter" };
     const int prios[AEGIS_SVC_COUNT]   = { AEGIS_PRIO_SENSOR_RM, AEGIS_PRIO_SENSOR_RM, AEGIS_PRIO_SENSOR_RM, AEGIS_PRIO_ADAS_AI, AEGIS_PRIO_BRAKE_ARBITER };
 
     /* Spawn Brake Arbiter first, then sensor resource managers, then ADAS AI */
@@ -212,12 +215,13 @@ int main(int argc, char **argv) {
                             float rec_ms = (float)(((double)(respawn_cyc - detect_cyc) * 1000.0) / (double)cps);
 
                             gsnap.procs[i].pid = new_pid;
+                            if (new_pid <= 0) break;
                             gsnap.procs[i].alive = (new_pid > 0) ? 1 : 0;
                             gsnap.procs[i].restarts++;
                             gsnap.procs[i].last_recovery_ms = rec_ms;
                             gsnap.procs[i].last_heartbeat_ms = now_ms;
 
-                            printf("[aegis_guardian] RECOVERED: %s respawned (new pid=%d) in %.2f ms (0 kernel panics)\n",
+                            printf("[aegis_guardian] SPAWNED: %s (new pid=%d) in %.2f ms\n",
                                    gsnap.procs[i].name, new_pid, rec_ms);
                             fflush(stdout);
                             break;
@@ -237,6 +241,8 @@ int main(int argc, char **argv) {
                 pthread_t tid;
                 if (pthread_create(&tid, NULL, cpu_stress_thread, NULL) == 0) {
                     pthread_detach(tid);
+                } else {
+                    g_stress_active = 0;
                 }
             }
             gsnap.cpu_stress_active = (uint32_t)g_stress_active;

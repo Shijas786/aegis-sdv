@@ -23,14 +23,13 @@ export interface TelemetryFrame {
   hazard_active: number;
   sensor_mask: number; // bit0=lidar, bit1=radar, bit2=imu
   aeb_activations: number;
-  prio_inherit_events: number;
+  aeb_ms?: number;
   ipc_us: number;
   ipc_avg_us: number;
   ipc_p99_us: number;
   ipc_max_us: number;
   ipc_count: number;
   faults_isolated: number;
-  kernel_panics: number;
   cpu_stress: number;
   guardian_pid: number;
   guardian_prio: number;
@@ -60,14 +59,12 @@ export const INITIAL_DEMO_FRAME: TelemetryFrame = {
   hazard_active: 0,
   sensor_mask: 7,
   aeb_activations: 0,
-  prio_inherit_events: 124,
   ipc_us: 5.42,
   ipc_avg_us: 6.18,
   ipc_p99_us: 17.85,
   ipc_max_us: 24.12,
   ipc_count: 124,
   faults_isolated: 0,
-  kernel_panics: 0,
   cpu_stress: 0,
   guardian_pid: 794650,
   guardian_prio: 50,
@@ -101,7 +98,7 @@ export const INITIAL_DEMO_FRAME: TelemetryFrame = {
     },
     {
       name: "adas_ai",
-      dev: "/dev/name/local/aegis/adas",
+      dev: "aegis_adas_ai",
       pid: 794662,
       prio: 15,
       alive: 1,

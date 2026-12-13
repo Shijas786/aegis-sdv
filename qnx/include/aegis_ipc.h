@@ -19,8 +19,8 @@
 #define AEGIS_DEV_RADAR          "/dev/aegis/radar"
 #define AEGIS_DEV_IMU            "/dev/aegis/imu"
 
-/* Real-time SCHED_FIFO priority hierarchy (QNX Neutrino 8.0) */
-#define AEGIS_PRIO_BRAKE_ARBITER 60   /* Highest: hard real-time AEB actuator */
+/* Configured base priorities (QNX 8.0, FIFO and RR) */
+#define AEGIS_PRIO_BRAKE_ARBITER 60   /* Highest: simulated AEB */
 #define AEGIS_PRIO_GUARDIAN      50   /* High: microkernel watchdog & respawn */
 #define AEGIS_PRIO_SENSOR_RM     35   /* Medium-high: /dev/aegis sensor drivers */
 #define AEGIS_PRIO_ADAS_AI       15   /* Normal: AI perception & risk fusion */
@@ -37,7 +37,7 @@
 #define AEGIS_PULSE_HEARTBEAT    (_PULSE_CODE_MINAVAIL + 1)
 #define AEGIS_PULSE_WATCHDOG     (_PULSE_CODE_MINAVAIL + 2)
 #define AEGIS_PULSE_FAULT_EVENT  (_PULSE_CODE_MINAVAIL + 3)
-#define AEGIS_PULSE_EMERGENCY    (_PULSE_CODE_MINAVAIL + 4)
+#define AEGIS_PULSE_DRIVE        (_PULSE_CODE_MINAVAIL + 4)
 
 /* Custom devctl() commands for /dev/aegis sensor resource managers */
 #define DCMD_AEGIS_GET_FRAME     __DIOF(_DCMD_MISC, 1, aegis_sensor_frame_t)
@@ -124,7 +124,7 @@ typedef struct {
     uint32_t safety_state;       /* aegis_safety_state_t */
     int32_t  arbiter_pid;
     int32_t  arbiter_prio;
-    int32_t  inherited_prio;     /* observed effective priority */
+    int32_t  sender_prio;
 } aegis_brake_reply_t;
 
 /* Control command message: Telemetry Server -> Brake Arbiter */
@@ -143,7 +143,7 @@ typedef struct {
 
 typedef struct {
     uint64_t cycles_per_sec;
-    uint64_t last_ipc_us;        /* latest MsgSend->MsgReply latency (us * 100) -> use float */
+    float    aeb_ms;             /* injection received to simulated AEB command */
     float    ipc_latency_us;
     float    ipc_p99_us;
     float    ipc_max_us;
@@ -159,7 +159,6 @@ typedef struct {
     uint32_t hazard_active;
     uint32_t active_sensor_mask;
     uint32_t aeb_activations;
-    uint32_t priority_inherit_events;
     int32_t  arbiter_pid;
     int32_t  arbiter_prio;
     uint64_t uptime_ms;
@@ -180,7 +179,6 @@ typedef struct {
 typedef struct {
     aegis_proc_health_t procs[AEGIS_SVC_COUNT];
     uint32_t total_faults_isolated;
-    uint32_t kernel_panics;      /* ALWAYS 0 on QNX microkernel! */
     int32_t  guardian_pid;
     int32_t  guardian_prio;
     uint32_t cpu_stress_active;

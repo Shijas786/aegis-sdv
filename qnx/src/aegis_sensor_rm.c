@@ -70,14 +70,8 @@ static void *sensor_sim_thread(void *arg) {
         g_frame.hazard_active = g_hazard_active;
 
         if (g_hazard_active) {
-            /* Closing obstacle scenario */
-            float closing_mps = (g_target_speed / 3.6f) * 0.85f;
-            g_hazard_dist -= closing_mps * 0.02f; /* 50 Hz update */
-            if (g_hazard_dist < 2.2f) {
-                g_hazard_dist = 2.2f;
-            }
             g_frame.obstacle_dist_m = g_hazard_dist;
-            g_frame.rel_velocity_mps = closing_mps;
+            g_frame.rel_velocity_mps = g_target_speed / 3.6f;
             g_frame.confidence = (g_sensor_id == AEGIS_SVC_LIDAR) ? 0.98f :
                                  (g_sensor_id == AEGIS_SVC_RADAR) ? 0.95f : 0.99f;
         } else {
@@ -175,10 +169,10 @@ static int io_devctl(resmgr_context_t *ctp, io_devctl_t *msg, RESMGR_OCB_T *raw_
         case DCMD_AEGIS_SET_HAZARD: {
             aegis_hazard_cfg_t *cfg = (aegis_hazard_cfg_t *)rx_data;
             g_hazard_active = cfg->hazard_active;
-            if (cfg->obstacle_dist_m > 0.0f) {
+            if (cfg->obstacle_dist_m >= 0.0f) {
                 g_hazard_dist = cfg->obstacle_dist_m;
             }
-            if (cfg->target_speed_kph > 0.0f) {
+            if (cfg->target_speed_kph >= 0.0f) {
                 g_target_speed = cfg->target_speed_kph;
             }
             nbytes = 0;

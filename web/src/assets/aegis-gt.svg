@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 380">
+ <defs>
+  <linearGradient id="metal" x2="0" y2="1">
+   <stop stop-color="#ffe5ca"/><stop offset=".07" stop-color="#ecd0d0"/>
+   <stop offset=".16" stop-color="#757da3"/><stop offset=".27" stop-color="#b0b3d2"/>
+   <stop offset=".35" stop-color="#ffb9ab"/><stop offset=".39" stop-color="#fff7de"/>
+   <stop offset=".43" stop-color="#a494ac"/><stop offset=".5" stop-color="#36354b"/>
+   <stop offset=".6" stop-color="#222334"/><stop offset=".73" stop-color="#535469"/>
+   <stop offset=".78" stop-color="#8893b4"/><stop offset=".81" stop-color="#727893"/>
+   <stop offset=".86" stop-color="#31344d"/><stop offset="1" stop-color="#121522"/>
+  </linearGradient>
+  <linearGradient id="rim">
+   <stop stop-color="#0f1534"/><stop offset=".04" stop-color="#a3addf"/>
+   <stop offset=".08" stop-color="#595e7a"/><stop offset=".12" stop-color="#151c36"/>
+   <stop offset=".22" stop-color="#4e4c67"/><stop offset=".34" stop-color="#bea3aa"/>
+   <stop offset=".56" stop-color="#625970"/><stop offset="1" stop-color="#191935"/>
+  </linearGradient>
+  <linearGradient id="glass" x2="0" y2="1">
+   <stop stop-color="#161d32"/><stop offset=".09" stop-color="#344665"/>
+   <stop offset=".33" stop-color="#646387"/><stop offset=".76" stop-color="#c5788c"/>
+   <stop offset="1" stop-color="#fde1bd"/>
+  </linearGradient>
+  <linearGradient id="bumper">
+   <stop stop-color="#8590b2"/><stop offset=".038" stop-color="#363444"/>
+   <stop offset=".08" stop-color="#0d0d22"/><stop offset=".19" stop-color="#af8392"/>
+   <stop offset=".27" stop-color="#efd1cf"/><stop offset=".47" stop-color="#444159"/>
+   <stop offset="1" stop-color="#242439"/>
+  </linearGradient>
+  <linearGradient id="lip" x2="0" y2="1">
+   <stop stop-color="#717ea2"/><stop offset=".42" stop-color="#282633"/>
+   <stop offset="1" stop-color="#080b11"/>
+  </linearGradient>
+  <linearGradient id="light">
+   <stop stop-color="#ff5770"/><stop offset=".18" stop-color="#fff7e3"/>
+   <stop offset=".69" stop-color="#ff3e50"/><stop offset="1" stop-color="#ff162d"/>
+  </linearGradient>
+  <pattern id="mesh" width="6" height="5" patternUnits="userSpaceOnUse">
+    <path d="M1 0 3 3 5 0" stroke="#262634" fill="none"/>
+  </pattern>
+  <filter id="bloom" x="-60%" y="-150%" width="220%" height="400%">
+    <feGaussianBlur stdDeviation="11"/>
+  </filter>
+  <path id="lamp" d="M69 167 186 163Q231 176 278 179H403V186H274Q237 183 195 177L96 179Z"/>
+  <clipPath id="center"><rect width="400" height="380"/></clipPath>
+  <g id="half" clip-path="url(#center)">
+   <!-- Tread, shoulders and mirrors -->
+   <path fill="#050610" d="M56 213H171V351Q169 370 161 370H66Q53 369 52 343Z"/>
+   <path fill="#1c1a2a" d="M55 295 61 362 65 365 61 302M77 319 79 366H82L84 328M98 337V366H101V335M120 337V366H123V335"/>
+   <path fill="#101223" d="M139 110 94 97Q85 72 57 73 2 73 11 91T83 107L127 131Z"/>
+   <path fill="url(#metal)" d="M10 91Q0 67 63 71 87 72 92 94L81 87 19 88Z"/>
+   <path fill="#fed0bf" d="M13 76 76 73 91 90 70 77Z"/>
+   <path fill="url(#metal)" d="M402 8Q277 7 205 20Q176 26 118 102L76 124Q55 133 54 159L49 228Q35 237 44 291L56 318 194 339 403 340Z"/>
+   <path fill="url(#rim)" d="M78 127 118 102Q184 17 209 21L261 19 201 104 116 121 63 147Z"/>
+   <path fill="#ffe1ce" d="M67 132Q96 106 151 99L201 95Q159 97 103 118Z"/>
+   <path fill="#060917" d="M402 12Q228 12 202 32 171 56 134 106L402 128Z"/>
+   <path fill="url(#glass)" d="M403 18Q249 19 216 32 191 44 149 101L403 114Z"/>
+   <path fill="#181932" d="M147 105 177 66 175 87 214 66 238 83 288 72 305 81 376 89 401 88V115Z" opacity=".64"/>
+   <path fill="#ffc9b2" d="M157 96 215 32 169 99Z" opacity=".5"/>
+   <path fill="url(#metal)" d="M404 112Q291 112 162 98L105 110Q184 109 256 128L404 134Z"/>
+   <path fill="#ffe1c1" d="M75 129Q111 101 190 112L285 128H401V135L191 126Q153 112 75 129"/>
+   <!-- Integrated spoiler and tail -->
+   <path fill="#141222" d="M56 151 75 128Q117 113 202 126L403 134V154L171 141Z"/>
+   <path fill="#aba1b0" d="m61 144 19-16 44-4-46 8Z"/>
+   <path fill="url(#bumper)" opacity=".68" d="M52 181 67 144 401 152V266H217L126 249 47 244Z"/>
+   <path fill="#110c1a" d="M55 159 85 149 224 148Q276 160 401 162V212L230 207 94 201 62 187Z"/>
+   <path fill="url(#mesh)" d="M60 159 155 151 232 153 290 170 229 202 94 195Z"/>
+   <path fill="#ff0825" d="M60 166 187 159Q230 171 278 175H401V192H268L189 184 91 182Z" filter="url(#bloom)"/>
+   <path fill="#ff0032" d="M60 164 186 159Q234 173 276 177H402V188H269L190 179 92 182Z"/>
+   <use href="#lamp" fill="url(#light)"/>
+   <path d="M80 169 189 166Q245 181 282 181H401M93 176 180 173" fill="none" stroke="#fff0d8" stroke-width="2.5"/>
+   <path fill="#ff2742" d="M100 186 162 184 200 188 108 191Z"/>
+   <path fill="#1e1d2d" d="M401 201 291 202 219 207 269 245H401Z"/>
+   <path fill="#e68e98" opacity=".5" d="M65 196 218 217 300 259 404 259V262L294 262 213 221Z"/>
+   <!-- lower intakes and diffuser -->
+   <path fill="#090b18" d="M60 224Q40 250 58 295L91 303 112 234Z"/>
+   <path fill="#29253a" d="M64 232 97 239 88 297 69 293Z"/>
+   <path fill="#ff2845" d="M60 240 89 246 83 251 61 247Z"/>
+   <path fill="url(#lip)" d="M47 272Q68 313 171 297L245 276 401 277V364L164 341 50 312Z"/>
+   <path fill="#040610" d="M46 288Q84 326 169 306L243 288 402 290V360L177 341 48 311Z"/>
+   <path fill="url(#mesh)" d="M124 321 257 293H400V340Z"/>
+   <path fill="#727c98" d="M46 300 114 318 230 296 127 322 62 312Z"/>
+   <path fill="#101122" d="M52 312 193 332 232 308 401 312V356H207L60 327Z"/>
+   <path fill="#4a5264" d="M77 322 210 341 276 338 211 347Z"/>
+   <path fill="#02040c" stroke="#373748" stroke-width="2" d="M226 355 245 313 256 316 250 357ZM284 360 302 312 312 313 309 362ZM348 363 355 311H368L371 364Z"/>
+  </g>
+ </defs>
+ <use href="#half"/><use href="#half" transform="translate(800) scale(-1 1)"/>
+ <path d="M367 29H433" stroke="#ff676c" stroke-width="3"/>
+ <path fill="#131420" d="M314 268 328 238H472L486 268Z"/>
+ <rect x="341" y="244" width="118" height="31" rx="3" fill="#080914" stroke="#736e86" stroke-width="2"/>
+ <text x="403" y="266" text-anchor="middle" font-family="sans-serif" font-weight="bold" letter-spacing="6" font-size="21" fill="#eeeaf6">AEGIS</text>
+ <path fill="#ece4ef" d="M400 196 415 200 414 205 412 202 400 199 388 202 386 205 385 200ZM400 202 412 217 408 220 400 209 392 220 388 217ZM400 214 404 222 400 225 396 222Z"/>
+</svg>

@@ -4,11 +4,10 @@
  * Runs in an isolated QNX user-space address space at Priority 15:
  *   - Reads live frames from /dev/aegis/lidar, /dev/aegis/radar, /dev/aegis/imu via devctl()
  *   - Runs a real-time multi-sensor fusion & neural-weighted hazard/anomaly inference engine:
- *       * Computes Time-to-Collision (TTC) and pedestrian/cut-in risk score (0.0..1.0)
- *       * Detects sensor dropout or divergence (fault probability 0.0..1.0)
+ *       * Computes Time-to-Collision (TTC) and obstacle risk score (0.0..1.0)
+ *       * Scores sensor dropout or divergence (0.0..1.0)
  *       * Automatically degrades gracefully when LiDAR or Radar is killed (`kill -9`)
  *   - Sends synchronous MsgSend() braking commands to Priority-60 aegis_brake_arbiter
- *     (exercising QNX microkernel Priority Inheritance on every 20 Hz frame)
  *   - Sends asynchronous MsgSendPulse() heartbeats to aegis_guardian
  */
 
@@ -79,7 +78,7 @@ int main(void) {
 
         uint32_t mask = (ok_lidar ? 1u : 0u) | (ok_radar ? 2u : 0u) | (ok_imu ? 4u : 0u);
 
-        /* Multi-sensor confidence-weighted fusion */
+        /* Fixed 60/40 weights, normalized over available range sensors. */
         float w_sum = 0.0f;
         float dist_sum = 0.0f;
         float rel_sum = 0.0f;
@@ -106,7 +105,7 @@ int main(void) {
         float ttc = (fused_rel > 0.5f) ? (fused_dist / fused_rel) : 9.9f;
         if (ttc > 9.9f) ttc = 9.9f;
 
-        /* Compact 2-layer neural risk & fault predictor (on-target real-time inference) */
+        /* Two hidden units with hand-set weights; not calibrated probabilities. */
         float x_dist  = (45.0f - fused_dist) / 15.0f;
         float x_ttc   = (2.4f - ttc) / 0.7f;
         float x_speed = (speed_kph - 60.0f) / 40.0f;
@@ -119,7 +118,7 @@ int main(void) {
             ai_risk = fminf(ai_risk, 0.14f);
         }
 
-        /* Sensor divergence / fault probability */
+        /* Sensor divergence score */
         float divergence = (ok_lidar && ok_radar)
             ? fabsf(lidar.obstacle_dist_m - radar.obstacle_dist_m) / 10.0f
             : 0.75f;
@@ -137,7 +136,6 @@ int main(void) {
             memset(&cmd, 0, sizeof(cmd));
             cmd.type = AEGIS_MSG_ADAS_CMD;
             cmd.seq = ++seq;
-            cmd.send_cycles = ClockCycles();
             cmd.ai_risk_score = ai_risk;
             cmd.ai_fault_prob = ai_fault_prob;
             cmd.fused_dist_m = fused_dist;
@@ -150,6 +148,7 @@ int main(void) {
             cmd.sender_prio = AEGIS_PRIO_ADAS_AI;
 
             aegis_brake_reply_t rep;
+            cmd.send_cycles = ClockCycles();
             if (MsgSend(brake_coid, &cmd, sizeof(cmd), &rep, sizeof(rep)) == -1) {
                 name_close(brake_coid);
                 brake_coid = -1;

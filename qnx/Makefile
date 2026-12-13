@@ -33,6 +33,8 @@ all: $(BUILD_DIR) $(BINS)
 $(BUILD_DIR):
 	mkdir -p $(BUILD_DIR)
 
+$(BINS): | $(BUILD_DIR)
+
 $(BUILD_DIR)/aegis_sensor_rm: src/aegis_sensor_rm.c include/aegis_ipc.h
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS)
 

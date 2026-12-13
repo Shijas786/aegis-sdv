@@ -1,16 +1,4 @@
-/*
- * aegis_brake_arbiter.c — Hard Real-Time SCHED_FIFO (Prio 60) Emergency Brake Arbiter
- *
- * Demonstrates QNX 8.0 deterministic real-time microkernel guarantees:
- *   - Runs at SCHED_FIFO Priority 60 (highest in the vehicle safety domain)
- *   - Uses native synchronous IPC: name_attach() + MsgReceive() + MsgReply()
- *   - Proves QNX Priority Inheritance: when Priority-15 ADAS sends MsgSend(),
- *     the microkernel seamlessly coordinates thread priorities without inversion
- *   - Uses ClockCycles() hardware TSC to measure exact microsecond IPC latency
- *     (avg, p99, max jitter)
- *   - Autonomous Fail-Operational Fallback: even if ADAS AI or LiDAR is killed
- *     mid-drive, the arbiter maintains safe deceleration and emergency braking
- */
+/* QNX brake simulation: an independent clock advances the car even if fusion exits. */
 
 #include <errno.h>
 #include <fcntl.h>
@@ -20,6 +8,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <sys/dispatch.h>
@@ -55,7 +44,7 @@ static float compute_p99(void) {
     float tmp[LAT_RING_SIZE];
     memcpy(tmp, g_lat_ring, n * sizeof(float));
     qsort(tmp, n, sizeof(float), cmp_float);
-    uint32_t idx = (uint32_t)((double)(n - 1) * 0.99);
+    uint32_t idx = (99 * n + 99) / 100 - 1;
     return tmp[idx];
 }
 
@@ -79,12 +68,12 @@ int main(void) {
     signal(SIGTERM, handle_sigterm);
     signal(SIGINT, handle_sigterm);
 
-    /* Hard real-time SCHED_FIFO Priority 60 */
     struct sched_param sp;
     memset(&sp, 0, sizeof(sp));
     sp.sched_priority = AEGIS_PRIO_BRAKE_ARBITER;
     if (sched_setscheduler(0, SCHED_FIFO, &sp) == -1) {
         perror("sched_setscheduler(SCHED_FIFO, 60)");
+        return EXIT_FAILURE;
     }
 
     uint64_t cps = SYSPAGE_ENTRY(qtime)->cycles_per_sec;
@@ -107,7 +96,19 @@ int main(void) {
     snap.arbiter_pid = getpid();
     snap.arbiter_prio = AEGIS_PRIO_BRAKE_ARBITER;
 
+    int self = ConnectAttach(0, 0, attach->chid, _NTO_SIDE_CHANNEL, 0);
+    struct sigevent event;
+    SIGEV_PULSE_INIT(&event, self, AEGIS_PRIO_BRAKE_ARBITER, AEGIS_PULSE_DRIVE, 0);
+    struct itimerspec interval = { {0, 50000000}, {0, 50000000} };
+    timer_t drive_timer;
+    if (self < 0 || timer_create(CLOCK_MONOTONIC, &event, &drive_timer) < 0 ||
+        timer_settime(drive_timer, 0, &interval, NULL) < 0) {
+        perror("drive timer");
+        return EXIT_FAILURE;
+    }
     float target_cruise_kph = 110.0f;
+    uint64_t last_adas = start_cyc;
+    uint64_t injection = 0;
     int guardian_coid = -1;
     uint64_t last_hb_cyc = start_cyc;
 
@@ -154,24 +155,37 @@ int main(void) {
             /* QNX Pulse received */
             if (msg.pulse.code == _PULSE_CODE_DISCONNECT) {
                 ConnectDetach(msg.pulse.scoid);
-            } else if (msg.pulse.code == AEGIS_PULSE_EMERGENCY) {
-                /* Direct emergency pulse from Guardian if ADAS died during hazard */
-                snap.applied_brake_pct = 100.0f;
-                snap.safety_state = AEGIS_STATE_AEB;
-                snap.aeb_activations++;
-                snap.vehicle_speed_kph = fmaxf(0.0f, snap.vehicle_speed_kph - 18.0f);
+            } else if (msg.pulse.code == AEGIS_PULSE_DRIVE) {
+                if (recv_cyc - last_adas > cps / 8) {
+                    if (snap.hazard_active) {
+                        if (snap.safety_state != AEGIS_STATE_AEB) snap.aeb_activations++;
+                        snap.safety_state = AEGIS_STATE_AEB;
+                        snap.applied_brake_pct = 100.0f;
+                    } else {
+                        snap.safety_state = AEGIS_STATE_DEGRADED;
+                        snap.applied_brake_pct = 25.0f;
+                    }
+                }
+                float previous = snap.vehicle_speed_kph;
+                if (snap.applied_brake_pct > 0) {
+                    snap.vehicle_speed_kph = fmaxf(0, previous - snap.applied_brake_pct * 0.017f);
+                } else if (!snap.hazard_active) {
+                    snap.vehicle_speed_kph += (target_cruise_kph - previous) * 0.08f;
+                }
+                if (snap.hazard_active) {
+                    /* Integrate a stationary obstacle once, not independently in each sensor. */
+                    float travel = (previous + snap.vehicle_speed_kph) * 0.025f / 3.6f;
+                    snap.obstacle_dist_m = fmaxf(0, snap.obstacle_dist_m - travel);
+                    push_hazard_to_sensors(1, snap.obstacle_dist_m, snap.vehicle_speed_kph);
+                }
             }
-            continue;
-        }
-
-        if (msg.type == AEGIS_MSG_ADAS_CMD) {
-            /* Measure true one-way + round-trip microkernel IPC latency in microseconds */
+        } else if (msg.type == AEGIS_MSG_ADAS_CMD) {
+            last_adas = recv_cyc;
+            /* One-way dispatch only. Keep outliers in the measurements. */
             float ipc_us = 0.0f;
             if (recv_cyc >= msg.adas.send_cycles) {
                 ipc_us = (float)(((double)(recv_cyc - msg.adas.send_cycles) * 1e6) / (double)cps);
             }
-            if (ipc_us < 0.5f) ipc_us = 0.5f;
-            if (ipc_us > 5000.0f) ipc_us = 5000.0f;
 
             g_lat_ring[g_lat_idx] = ipc_us;
             g_lat_idx = (g_lat_idx + 1) % LAT_RING_SIZE;
@@ -185,30 +199,20 @@ int main(void) {
             snap.ipc_max_us = g_lat_max;
             snap.ipc_count = g_lat_count;
 
-            /* Record QNX priority inheritance (info.priority reflects inherited scheduling priority) */
-            if (msg.adas.sender_prio < AEGIS_PRIO_BRAKE_ARBITER) {
-                snap.priority_inherit_events++;
-            }
-
             snap.ai_risk_score = msg.adas.ai_risk_score;
             snap.ai_fault_prob = msg.adas.ai_fault_prob;
-            snap.obstacle_dist_m = msg.adas.fused_dist_m;
+            if (!snap.hazard_active) snap.obstacle_dist_m = msg.adas.fused_dist_m;
             snap.ttc_sec = msg.adas.ttc_sec;
             snap.active_sensor_mask = msg.adas.active_sensor_mask;
 
-            /* Hard real-time brake arbitration */
-            if (snap.hazard_active && msg.adas.hazard_type == 0) {
-                /* Re-sync hazard state to any freshly respawned sensor resource manager */
-                push_hazard_to_sensors(1, fminf(snap.obstacle_dist_m, 34.0f), snap.vehicle_speed_kph);
-            }
             float brake = msg.adas.requested_brake_pct;
-            if (snap.hazard_active && (snap.obstacle_dist_m < 42.0f || snap.ttc_sec < 2.2f || snap.ai_risk_score > 0.65f)) {
-                if (brake < 90.0f) brake = 100.0f;
+            if (snap.hazard_active && (snap.safety_state == AEGIS_STATE_AEB ||
+                msg.adas.fused_dist_m < 42.0f || snap.ttc_sec < 2.2f || snap.ai_risk_score > 0.65f)) {
+                brake = 100.0f;
                 if (snap.safety_state != AEGIS_STATE_AEB) {
                     snap.aeb_activations++;
                 }
                 snap.safety_state = AEGIS_STATE_AEB;
-                if (snap.ai_risk_score < 0.88f) snap.ai_risk_score = 0.94f;
             } else if (snap.active_sensor_mask != 0x7) {
                 /* One or more sensors currently respawning -> Degraded fail-operational mode */
                 snap.safety_state = AEGIS_STATE_DEGRADED;
@@ -218,22 +222,6 @@ int main(void) {
             }
 
             snap.applied_brake_pct = brake;
-
-            /* Vehicle longitudinal physics (20 Hz ADAS loop -> dt = 0.05s) */
-            if (brake > 5.0f) {
-                float decel_kph = (brake / 100.0f) * 34.0f * 0.05f; /* up to ~9.5 m/s^2 AEB */
-                snap.vehicle_speed_kph = fmaxf(0.0f, snap.vehicle_speed_kph - decel_kph);
-            } else if (!snap.hazard_active) {
-                /* Gently cruise back toward target speed */
-                float diff = target_cruise_kph - snap.vehicle_speed_kph;
-                snap.vehicle_speed_kph += diff * 0.08f;
-            }
-
-            /* Sync speed back to sensors when braking */
-            if (snap.hazard_active && snap.vehicle_speed_kph < 2.0f) {
-                /* Vehicle safely stopped before impact! */
-                snap.applied_brake_pct = 90.0f;
-            }
 
             aegis_brake_reply_t rep;
             memset(&rep, 0, sizeof(rep));
@@ -245,7 +233,7 @@ int main(void) {
             rep.safety_state = snap.safety_state;
             rep.arbiter_pid = snap.arbiter_pid;
             rep.arbiter_prio = snap.arbiter_prio;
-            rep.inherited_prio = info.priority;
+            rep.sender_prio = info.priority;
 
             MsgReply(rcvid, EOK, &rep, sizeof(rep));
         } else if (msg.type == AEGIS_MSG_STATE_QUERY) {
@@ -253,11 +241,15 @@ int main(void) {
         } else if (msg.type == AEGIS_MSG_CONTROL_CMD) {
             switch (msg.ctrl.op) {
                 case AEGIS_CTRL_INJECT_HAZARD:
+                    if (snap.hazard_active) break;
+                    injection = recv_cyc;
+                    snap.aeb_ms = 0;
                     snap.hazard_active = 1;
-                    snap.obstacle_dist_m = (msg.ctrl.value > 5.0f) ? msg.ctrl.value : 36.0f;
+                    snap.obstacle_dist_m = msg.ctrl.value;
                     push_hazard_to_sensors(1, snap.obstacle_dist_m, snap.vehicle_speed_kph);
                     break;
                 case AEGIS_CTRL_CLEAR_HAZARD:
+                    injection = 0;
                     snap.hazard_active = 0;
                     snap.applied_brake_pct = 0.0f;
                     snap.safety_state = AEGIS_STATE_NOMINAL;
@@ -269,13 +261,14 @@ int main(void) {
                     push_hazard_to_sensors(snap.hazard_active, snap.obstacle_dist_m, target_cruise_kph);
                     break;
                 case AEGIS_CTRL_RESET:
+                    injection = 0;
+                    snap.aeb_ms = 0;
                     snap.hazard_active = 0;
                     target_cruise_kph = 110.0f;
                     snap.vehicle_speed_kph = 110.0f;
                     snap.obstacle_dist_m = 88.0f;
                     snap.applied_brake_pct = 0.0f;
                     snap.safety_state = AEGIS_STATE_NOMINAL;
-                    g_lat_max = 0.0f;
                     push_hazard_to_sensors(0, 88.0f, 110.0f);
                     break;
                 default:
@@ -285,8 +278,14 @@ int main(void) {
         } else {
             MsgError(rcvid, ENOSYS);
         }
+        if (injection && snap.safety_state == AEGIS_STATE_AEB) {
+            snap.aeb_ms = (float)((ClockCycles() - injection) * 1000.0 / cps);
+            injection = 0;
+        }
     }
 
+    timer_delete(drive_timer);
+    ConnectDetach(self);
     if (guardian_coid >= 0) name_close(guardian_coid);
     name_detach(attach, 0);
     return EXIT_SUCCESS;

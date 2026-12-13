@@ -1,133 +1,93 @@
-# AegisSDV — Self-Healing QNX 8.0 Automotive Safety & ADAS Platform
+# AegisSDV
 
-> **Drive at 110 km/h, `kill -9` the LiDAR, Radar, IMU, or ADAS AI process mid-drive, and watch QNX Neutrino 8.0 isolate the crash in user-space, respawn the custom resource manager in ~1.7 ms with 0 kernel panics, and still execute emergency braking in ~5 µs.**
+**Can a simulated car finish an emergency stop if its perception process exits mid-stop?** Launch a QNX 8.0 guest, inject a stationary obstacle at 60 m, and terminate LiDAR, fusion, radar and IMU while braking. Verify the four replacement PIDs and check that the brake arbiter kept its original PID.
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-cyan.svg)](LICENSE)
-[![QNX SDP 8.0](https://img.shields.io/badge/QNX_SDP-8.0-00F0FF.svg)](https://qnx.software/en/developers/get-started/qnx-everywhere)
-[![Targets](https://img.shields.io/badge/Targets-x86__64_%7C_aarch64le-00E676.svg)](#build--run-instructions)
+[Try the browser simulation](https://shijas786.github.io/aegis-sdv/) · [QNX codelab](codelab/) · [Run the experiment](bridge/drive.mjs)
 
----
+The hosted cockpit uses synthetic data. The local cockpit connects to real QNX processes through a loopback bridge. In both modes the road, sensors, vehicle and brakes are simulated. **For teaching and fault experiments only. Not for vehicle control.**
 
-## QNX 8.0 Target & Toolchain Summary
+## Reproduce on QNX 8.0
 
-| Field | Value |
-| --- | --- |
-| **QNX Version** | QNX Software Development Platform (SDP) **8.0** (`QNX 8.0.0`, QNX Everywhere) |
-| **Targets Built & Verified** | `x86_64` (live on QEMU/KVM with `ifs.bin` + `disk-qemu`) & `aarch64le` (Raspberry Pi 5 / ARM64 SoCs) |
-| **Toolchain** | `qcc -Vgcc_ntox86_64`, `qcc -Vgcc_ntoaarch64le`, `mkifs` (from `~/qnx800/qnxsdp-env.sh`) |
-| **QNX-Specific Primitives Used** | Custom Resource Managers (`resmgr_attach`, `io_read`, `io_devctl`), Synchronous IPC (`name_attach`, `MsgSend`/`MsgReceive`/`MsgReply`), Priority Inheritance, Hard Real-Time `SCHED_FIFO` (Prio 60 / 50 / 35), Asynchronous Pulses (`MsgSendPulse`, `SIGEV_PULSE_INIT`), Hardware Timing (`ClockCycles()`, `SYSPAGE_ENTRY(qtime)`), Bootable IFS (`mkifs`) |
+On Linux x86-64 install [QNX Everywhere](https://www.qnx.com/developers/docs/qnxeverywhere/index.html), activate the SDP 8.0 license and install the QEMU Quick Start image via QNX Software Center. You'll also need GNU Make, `qemu-system-x86_64`, OpenSSH, `sshpass` and Node.js 22.12+ with npm. KVM is recommended. Commands start at the repository root.
 
----
-
-## Verified Live QNX 8.0 Benchmarks (QEMU/KVM)
-
-Captured directly from `QNX qnxqemu 8.0.0 2026/06/05-16:26:03EDT x86pc x86_64`:
-
-- **Custom Resource Managers mounted:** `/dev/aegis/lidar`, `/dev/aegis/radar`, `/dev/aegis/imu`
-- **Live `MsgSend() → MsgReply()` IPC latency (Prio 15 ADAS → Prio 60 `SCHED_FIFO` Brake Arbiter):** **`5.06 µs`** (P99: **`18.17 µs`**, well inside the `100 µs` hard real-time safety deadline)
-- **Live `SIGKILL` (`kill -9`) Driver Crash → Microkernel Isolation → `posix_spawn()` Respawn:** **`1.67 ms`** (`PID 794656 → PID 868368`), **`0` kernel panics**, uninterrupted emergency braking
-- **Standalone Bootable QNX 8.0 IFS Image:** `qnx/ifs/aegis-sdv-x86_64.ifs` (**3.3 MB**)
-
----
-
-## System Architecture
-
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                        QNX Neutrino 8.0 Microkernel                         │
-│             MMU Process Isolation · Priority Inheritance · IPC              │
-├──────────────────────┬──────────────────────────┬───────────────────────────┤
-│  User-Space Resource │  On-Target AI Perception │  Hard Real-Time Safety    │
-│  Managers (Prio 35)  │  (Prio 15, SCHED_RR)     │  (Prio 60, SCHED_FIFO)    │
-│                      │                          │                           │
-│  /dev/aegis/lidar ───┼──▶ aegis_adas_ai         │                           │
-│  /dev/aegis/radar ───┼──▶  - Multi-sensor fusion├─── MsgSend() (~5 µs) ───▶ │
-│  /dev/aegis/imu   ───┼──▶  - 2-layer NN hazard  │    aegis_brake_arbiter    │
-│  (io_read + devctl)  │     & fault predictor    │◀── MsgReply() ──────────  │
-│         ▲            │             ▲            │    - AEB 100% fallback    │
-│         │ MsgSendPulse             │            │    - ClockCycles() scope  │
-│         └────────────┴─────────────┴────────────┘                           │
-│                                    │                                        │
-│                     aegis_guardian (Prio 50, SCHED_FIFO)                    │
-│              SIGEV_PULSE_INIT 25ms watchdog · posix_spawn() respawn         │
-└────────────────────────────────────┬────────────────────────────────────────┘
-                                     │ TCP :9400 (QEMU hostfwd 19400→9400)
-                                     ▼
-                    bridge/server.mjs (WebSocket :9401)
-                                     │
-                                     ▼
-         AegisSDV Live Cockpit & Interactive QNX 8.0 Codelab (web/)
-```
-
----
-
-## Repository Structure
-
-```
-aegis-sdv/
-├── LICENSE                         # MIT License
-├── qnx/
-│   ├── include/aegis_ipc.h         # Native QNX IPC, devctl & priority definitions
-│   ├── src/
-│   │   ├── aegis_sensor_rm.c       # Custom QNX Resource Manager (/dev/aegis/{lidar,radar,imu})
-│   │   ├── aegis_brake_arbiter.c   # SCHED_FIFO Prio 60 Brake Arbiter + ClockCycles() telemetry
-│   │   ├── aegis_adas_ai.c         # On-target AI Hazard & Fault Predictor
-│   │   ├── aegis_guardian.c        # Priority 50 MsgSendPulse watchdog & millisecond respawner
-│   │   └── aegis_telemetry_srv.c   # QNX native TCP :9400 JSON telemetry & SIGKILL bridge
-│   ├── ifs/aegis-sdv.build         # mkifs bootable QNX 8.0 IFS image buildfile
-│   └── Makefile                    # Cross-compilation for x86_64 and aarch64le
-├── bridge/
-│   └── server.mjs                  # Host TCP-to-WebSocket bridge (QEMU :19400 ↔ Browser :9401)
-├── web/                            # React + Vite + Canvas Cockpit UI & Interactive QNX 8.0 Codelab
-├── codelab/
-│   └── README.md                   # 6-Chapter Hands-On QNX 8.0 Codelab & Tutorial
-└── scripts/
-    ├── run_qemu_qnx.sh             # One-command QEMU/KVM QNX 8.0 launcher
-    └── deploy_to_qnx.sh            # Deploy & verify all 5 QNX binaries on target
-```
-
----
-
-## Build & Run Instructions
-
-### 1. Cross-Compile for QNX 8.0 (`x86_64` & `aarch64le`)
-
-```bash
+```sh
 source ~/qnx800/qnxsdp-env.sh
-cd qnx
-make ARCH=x86_64
-make ARCH=aarch64le
-
-# Optional: build standalone 3.3 MB bootable QNX 8.0 IFS image
-cd ifs && mkifs -v aegis-sdv.build aegis-sdv-x86_64.ifs
+make -C qnx                      # qcc -Vgcc_ntox86_64
+make -C qnx ARCH=aarch64le       # optional: qcc -Vgcc_ntoaarch64le, build only
+(cd ~/qnx800/images/qemu && ./unpack_qemu_image.sh)  # once
+./scripts/run_qemu_qnx.sh
 ```
 
-### 2. Boot QNX 8.0 in QEMU/KVM & Deploy AegisSDV
+The launcher looks for `ifs.bin` and `disk-qemu` in `~/qnx800/images/qemu/qemu/output` (override `QNX_QEMU_DIR`). It forwards SSH on 2222 and telemetry on 19400, both on host loopback. Use a disposable guest: the control protocol is unauthenticated and the deployment script stops existing Aegis services. Do not expose the guest to a network.
 
-```bash
-chmod +x scripts/run_qemu_qnx.sh scripts/deploy_to_qnx.sh
-./scripts/run_qemu_qnx.sh          # Terminal 1: boots QNX 8.0 x86_64
-./scripts/deploy_to_qnx.sh         # Terminal 2: deploys & starts all 5 services
+In a second terminal, wait for guest startup and enter the Quick Start `qnxuser` password when prompted. The user needs sudo for real-time priorities and device registration.
+
+```sh
+./scripts/deploy_to_qnx.sh
+npm ci --prefix bridge
+npm start --prefix bridge
 ```
 
-### 3. Launch the Live SDV Cockpit & Telemetry Bridge
+Deployment prints `uname -a`, the three devices and one JSON reading. In another terminal:
 
-```bash
-# Terminal 3: WebSocket bridge to live QNX 8.0 target
-cd bridge && npm install && npm start
-
-# Terminal 4: Cockpit UI + Interactive Codelab
-cd web && npm install && npm run dev
+```sh
+curl http://127.0.0.1:9401/health    # qnxConnected and hasTelemetry must be true
+node bridge/drive.mjs                # runs the fault experiment, then resets cruise
+npm ci --prefix web
+npm run dev --prefix web
 ```
 
-Open `http://localhost:5173` — the cockpit automatically detects the live QNX 8.0 target (`LIVE QNX 8.0 · QEMU/KVM`) and streams real `ClockCycles()` IPC latency, live PIDs, and real `kill -9` fault-injection recovery!
+Open **http://127.0.0.1:5173**. Check the live source before injecting a fault. If the local bridge is unavailable, the browser can demonstrate the interface but cannot validate QNX behavior. Run the automated experiment without simultaneous manual inputs.
 
----
+## One run, not a deadline guarantee
 
-## Interactive QNX 8.0 Codelab
+QNX 8.0.0 x86_64, QEMU/KVM, 4 vCPUs, 2 GiB. Output from `node bridge/drive.mjs` with a five-second low-priority CPU worker:
 
-Read the complete 6-chapter tutorial in [`codelab/README.md`](codelab/README.md) or click the **QNX 8.0 Codelab** tab inside the web app.
+```text
+QNX 8.0.0 / x86pc   arbiter PID 1982496
+Hazard to AEB: 40.97 ms
+lidar_rm: 1986591 -> 2043920   spawn 1.21 ms   106.6 km/h
+adas_ai: 1986595 -> 2048022   spawn 0.82 ms   103.2 km/h
+radar_rm: 1986593 -> 2052123   spawn 2.77 ms   99.8 km/h
+imu_rm: 1986594 -> 2056220   spawn 1.56 ms   94.7 km/h
+Stopped 9.04 m short   arbiter PID 1982496
+IPC dispatch: recent p99 54.85 us   lifetime max 65.51 us
+PASS
+```
+
+The test checks received snapshots, not continuous execution between them. Values vary with host load and timing. A positive stopping margin in this fixed-step model is not a prediction for a physical car.
+
+| Measurement | Start → end |
+|---|---|
+| `ipc_us` | ADAS immediately before `MsgSend` → arbiter just after `MsgReceive`, using `ClockCycles()` and the system page frequency. Not a round trip or braking time. |
+| `ipc_p99_us` | Nearest-rank p99 of the latest 256 dispatches or fewer at startup. Mean and maximum span the arbiter lifetime. |
+| `aeb_ms` | Arbiter receives injection → completes the first emergency-braking state transition. Excludes UI transport and physical actuation. |
+| `recovery_ms` | Guardian reaps the child → `posix_spawn` returns. Excludes detection delay, device remount and first usable frame. |
+
+## Why separate processes?
+
+| QNX service | Configured priority | Responsibility |
+|---|---:|---|
+| [Brake arbiter](qnx/src/aegis_brake_arbiter.c) | FIFO 60 | Owns speed and distance. A 50 ms pulse advances the model independently of fusion messages. Emergency braking latches until clear/reset. |
+| [Guardian](qnx/src/aegis_guardian.c) | FIFO 50 | Receives heartbeat pulses; a 25 ms timer prompts `waitpid` checks for exited children. |
+| [Sensor resource managers](qnx/src/aegis_sensor_rm.c) | FIFO 35 | Separate `/dev/aegis/{lidar,radar,imu}` endpoints with JSON reads and binary `devctl` frames. |
+| [ADAS](qnx/src/aegis_adas_ai.c) | RR 15 | Normalizes 60/40 LiDAR/radar weights over available ranges. Uses availability, speed, range and time to collision in a hand-weighted two-unit risk model. Scores aren't calibrated probabilities. |
+| [Telemetry](qnx/src/aegis_telemetry_srv.c) | RR 12 | Queries the arbiter and Guardian; forwards commands and newline-delimited JSON via TCP 9400 to the [host bridge](bridge/server.mjs). |
+
+The supervisor handles exits, not every kind of hang. Blocking device operations, failed spawns and overload can interrupt the experiment. The injected obstacle is known to the arbiter; this isn't a test of autonomous object detection. No QNX binaries, images or license files are distributed.
+
+## Optional serial-only image
+
+After the x86 build, package the services with `mkifs` instead of using the networked Quick Start disk:
+
+```sh
+(cd qnx/ifs && mkifs aegis-sdv.build aegis-sdv-x86_64.ifs)
+qemu-system-x86_64 -enable-kvm -cpu host -smp 2 -m 1024 \
+  -kernel qnx/ifs/aegis-sdv-x86_64.ifs -nographic -no-reboot
+```
+
+Look for the mount messages and LiDAR JSON on the serial console. This image does not start networking or the bridge. Use Ctrl+A, then X to exit QEMU.
 
 ## License
 
-Released under the [MIT License](LICENSE).
+[MIT](LICENSE) for this source. QNX components require their own licenses.

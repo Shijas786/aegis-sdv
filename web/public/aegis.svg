@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" fill="none" role="img" aria-label="AegisSDV">
+  <defs>
+    <linearGradient id="ice" x1="0" y1="0" x2=".6" y2="1">
+      <stop stop-color="#dbfffc"/><stop offset=".52" stop-color="#67fff2"/><stop offset="1" stop-color="#11c2de"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#ice)" d="M48 4 90 18 86 37 80 24 48 14 16 24 10 37 6 18Z M48 20 82 66 70 76 48 40 26 76 14 66Z M48 56 53 72 63 80 48 92 33 80 43 72Z"/>
+</svg>

@@ -10,6 +10,9 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/space-grotesk": "^5.2.5",
+    "@fontsource/ibm-plex-mono": "^5.2.5",
+    "@fontsource/tomorrow": "^5.2.5",
     "@tailwindcss/vite": "^4.3.5",
     "lucide-react": "^1.91.0",
     "react": "^19.3.1",
