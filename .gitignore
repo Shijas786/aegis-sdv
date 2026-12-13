@@ -1,0 +1,15 @@
+# Build outputs
+qnx/build/
+qnx/ifs/*.ifs
+*.o
+*.elf
+
+# Node / Web
+web/node_modules/
+web/dist/
+bridge/node_modules/
+
+# Logs & temporary files
+*.log
+.DS_Store
+/tmp/

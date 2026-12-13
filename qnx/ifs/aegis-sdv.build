@@ -1,0 +1,62 @@
+###############################################################################
+# AegisSDV — QNX Neutrino 8.0 Bootable IFS Image Buildfile (x86_64 / QEMU)
+# Build with:
+#   source ~/qnx800/qnxsdp-env.sh
+#   mkifs -v qnx/ifs/aegis-sdv.build qnx/ifs/aegis-sdv-x86_64.ifs
+###############################################################################
+
+[virtual=x86_64,multiboot] boot = {
+    startup-x86 -v
+    PATH=/proc/boot:/bin:/usr/bin:/sbin:/usr/sbin LD_LIBRARY_PATH=/proc/boot:/lib:/usr/lib procnto-smp-instr -v
+}
+
+[+script] startup-script = {
+    procmgr_symlink ../../proc/boot/libc.so.6 /usr/lib/ldqnx-64.so.2
+
+    display_msg "====================================================="
+    display_msg "  AegisSDV — Self-Healing QNX 8.0 Automotive Safety"
+    display_msg "====================================================="
+
+    slogger2 &
+    waitfor /dev/slog2 4
+
+    pipe &
+    devc-ser8250 -e -b115200 &
+    waitfor /dev/ser1 4
+    reopen /dev/ser1
+
+    # Start AegisSDV Microkernel Guardian & Telemetry Services
+    /proc/boot/aegis_guardian /proc/boot &
+    waitfor /dev/aegis/lidar 5
+    waitfor /dev/aegis/radar 5
+    waitfor /dev/aegis/imu 5
+
+    display_msg "AegisSDV: Custom Resource Managers mounted: /dev/aegis/lidar, radar, imu"
+    display_msg "AegisSDV: Real-time SCHED_FIFO Brake Arbiter online (Priority 60)"
+
+    [+session] ksh &
+}
+
+[type=link] /bin/sh=/proc/boot/ksh
+[type=link] /tmp=/dev/shmem
+
+# Core QNX 8.0 shared libraries
+libc.so.6
+libm.so.3
+libsocket.so.4
+libslog2.so.1
+
+# Core QNX 8.0 system utilities
+slogger2
+pipe
+devc-ser8250
+ksh
+pidin
+toybox
+
+# AegisSDV Microkernel Binaries
+aegis_sensor_rm=../build/x86_64/aegis_sensor_rm
+aegis_brake_arbiter=../build/x86_64/aegis_brake_arbiter
+aegis_adas_ai=../build/x86_64/aegis_adas_ai
+aegis_guardian=../build/x86_64/aegis_guardian
+aegis_telemetry_srv=../build/x86_64/aegis_telemetry_srv

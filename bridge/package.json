@@ -1,0 +1,12 @@
+{
+  "name": "aegis-sdv-bridge",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "TCP-to-WebSocket telemetry and fault-injection bridge for AegisSDV on QNX 8.0",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
