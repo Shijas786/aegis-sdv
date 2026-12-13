@@ -2,7 +2,13 @@
 
 **Can a simulated car finish an emergency stop if its perception process exits mid-stop?** Launch a QNX 8.0 guest, inject a stationary obstacle at 60 m, and terminate LiDAR, fusion, radar and IMU while braking. Verify the four replacement PIDs and check that the brake arbiter kept its original PID.
 
-[Try the browser simulation](https://shijas786.github.io/aegis-sdv/) · [QNX codelab](codelab/) · [Run the experiment](bridge/drive.mjs)
+[Try the browser simulation](https://shijas786.github.io/aegis-sdv/) · [QNX codelab](codelab/) · [Run the experiment](bridge/drive.mjs) · [Demo video](https://youtu.be/EaQ5Pty2XsE)
+
+[![AegisSDV demo](docs/media/poster.png)](https://youtu.be/EaQ5Pty2XsE)
+
+| Emergency braking mid-drive | Guardian respawning a killed driver | Vehicle at rest after the stop |
+| --- | --- | --- |
+| ![Cockpit braking](docs/media/cockpit-braking.png) | ![Guardian view](docs/media/cockpit-guardian.png) | ![Vehicle at rest](docs/media/cockpit-at-rest.png) |
 
 The hosted cockpit uses synthetic data. The local cockpit connects to real QNX processes through a loopback bridge. In both modes the road, sensors, vehicle and brakes are simulated. **For teaching and fault experiments only. Not for vehicle control.**
 
